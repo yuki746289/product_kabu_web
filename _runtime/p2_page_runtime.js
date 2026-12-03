@@ -21,9 +21,10 @@
   const allowedQueryKeys = new Set([
     "page", "dataset", "condition", "condition_type", "type", "view", "ranking",
     "subject_type", "subject", "chart", "analysis", "report", "part", "run",
-    "analysis_set",
+    "analysis_set", "q",
   ]);
   const allowedValuePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
+  const allowedSearchPattern = /^[^\u0000-\u001F\u007F]{1,120}$/;
   const allowedPageTypes = new Set([
     "index", "dataset", "conditions", "condition", "or-condition", "ranking", "graph",
     "comparison", "validation", "signal", "analysis",
@@ -95,6 +96,11 @@
 
     const request = selectPageRequest(query, pageType);
     const viewModel = await selectPageViewModel(request);
+    const isMonthlyBaselinePage = pageType === "analysis"
+      && (request.analysis || query.get("analysis") || "monthly") === "monthly";
+    if (isMonthlyBaselinePage) {
+      registMonthlyBaselineDescription();
+    }
 
     //初期配布の静的templateの場合
     if (viewModel === null) {
@@ -158,6 +164,14 @@
     registDeferredSlotEvents();
     registAnalysisSetNavigation(query);
     registHorizonLabels(query, viewModel);
+    if (isMonthlyBaselinePage) {
+      registMonthlyBaselineDescription();
+    }
+    if (pageType === "dataset") {
+      registDatasetOverviewLayout(calculatedContext);
+      registDatasetNavigationLayout();
+      removeLegacyDatasetSwitcher();
+    }
     document.documentElement.dataset.p2RuntimeReady = "true";
     document.documentElement.dataset.p2RuntimeMs = String(Math.round(performance.now() - startedAt));
     finishRuntimeLoading();
@@ -425,8 +439,8 @@
       items.push({ label: "シグナル分析", href: "" });
     } else if (pageType === "analysis") {
       const analysisLabels = Object.freeze({
-        monthly: "月別基準成績",
-        monthly_candidate_stability: "候補の月次安定性",
+        monthly: "全体の月別基準成績",
+        monthly_candidate_stability: "条件別の月次安定性",
       });
       items.push({ label: analysisLabels[analysisKey] || "分析詳細", href: "" });
     }
@@ -735,6 +749,9 @@
 
     //複数条件組み合わせの表示名と説明をOR計算dataの用途へ一致させる。
     registMultipleConditionNavigation();
+    registUnifiedConditionNavigation(datasetKey);
+    registDatasetOverviewLayout();
+    removeLegacyDatasetSwitcher();
 
     //独立情報を持たない詳細ナビゲーションcardは表示しない。
     Array.from(document.querySelectorAll(".card h3"))
@@ -749,7 +766,9 @@
       "条件別結果": ["conditions.html", "", ""],
       "複数条件組み合わせ": ["conditions.html", "type", "or"],
       "月別（YYYY-MM）基準成績": ["analysis.html", "analysis", "monthly"],
+      "全体の月別基準成績": ["analysis.html", "analysis", "monthly"],
       "候補の月次安定性": ["analysis.html", "analysis", "monthly_candidate_stability"],
+      "条件別の月次安定性": ["analysis.html", "analysis", "monthly_candidate_stability"],
     });
     document.querySelectorAll(".card h3").forEach((heading) => {
       const target = navigationByHeading[heading.textContent.trim()];
@@ -762,6 +781,16 @@
     });
 
     registDatasetNavigationLayout();
+  }
+
+  // 旧画面のデータセット切替欄は、ホーム画面の分析データセット設定と重複するため表示しない。
+  function removeLegacyDatasetSwitcher() {
+    Array.from(document.querySelectorAll("h2, h3, strong, label"))
+      .filter((element) => element.textContent.trim() === "分析結果を切り替える")
+      .forEach((element) => {
+        const container = element.closest(".card") || element.parentElement;
+        container?.remove();
+      });
   }
 
   // [T3815] OR計算dataの利用者向け名称と説明を複数条件組み合わせへ統一する。
@@ -783,40 +812,249 @@
     if (link) link.textContent = "複数条件組み合わせを確認 →";
   }
 
-  // [T3817] 分析navigationと月次・安定性を説明付き2列cardへ整える。
+  // 単独・2因子・3因子の入口を、条件種別を切り替えられる1画面へ統合する。
+  function registUnifiedConditionNavigation(datasetKey) {
+    const targetHeadings = new Set([
+      "単独指標",
+      "2因子組み合わせ",
+      "3因子組み合わせ",
+      "条件別結果",
+    ]);
+    const targetCards = Array.from(document.querySelectorAll(".card h3"))
+      .filter((heading) => targetHeadings.has(heading.textContent.trim()))
+      .map((heading) => heading.closest(".card"))
+      .filter(Boolean);
+    if (targetCards.length === 0) return;
+
+    const primaryCard = targetCards.find(
+      (card) => card.querySelector("h3")?.textContent.trim() === "条件別結果",
+    ) || targetCards[0];
+    const heading = primaryCard.querySelector("h3");
+    const link = primaryCard.querySelector("a.btn");
+    let description = primaryCard.querySelector("p");
+    if (!description) {
+      description = document.createElement("p");
+      if (link) primaryCard.insertBefore(description, link);
+      else primaryCard.appendChild(description);
+    }
+    if (heading) heading.textContent = "条件別結果一覧";
+    description.textContent = "単独・2因子・3因子・OR条件を切り替え、全条件を検索します。";
+    if (link) {
+      const parameters = new URLSearchParams({ dataset: datasetKey });
+      link.href = `conditions.html?${parameters.toString()}`;
+      link.textContent = "条件別結果一覧を確認 →";
+    }
+    targetCards.forEach((card) => {
+      if (card !== primaryCard) card.remove();
+    });
+  }
+
+  // dataset概要の既存情報を、状態・対象・期間が判別しやすいcompact headerへ整える。
+  function registDatasetOverviewLayout(analysisContext = null) {
+    const hero = document.querySelector(".wrap > .hero");
+    const heading = hero?.querySelector("h1");
+    if (!hero || !heading) return;
+
+    registDatasetNavigationStyle();
+    const backLink = document.getElementById("p2BackLink");
+    const backLinkContainer = backLink?.closest(".links");
+    backLink?.remove();
+    if (backLinkContainer && !backLinkContainer.children.length) {
+      backLinkContainer.remove();
+    }
+    hero.classList.add("p2-report-header");
+    const sourceParagraphs = Array.from(hero.querySelectorAll(":scope > p:not([data-p2-derived])"));
+    const metadata = sourceParagraphs.find((paragraph) => (
+      paragraph.textContent.trim().startsWith("対象:")
+    ));
+    const status = sourceParagraphs.find((paragraph) => (
+      paragraph.textContent.includes("Production変更")
+      || paragraph.textContent.includes("完全性:")
+    ));
+    const note = sourceParagraphs.find((paragraph) => (
+      paragraph !== metadata && paragraph !== status
+    ));
+    if (!metadata) return;
+
+    let headingArea = hero.querySelector(":scope > .p2-report-heading");
+    let period = hero.querySelector(".p2-report-period");
+    let badges = hero.querySelector(".p2-report-badges");
+    let summary = hero.querySelector(":scope > .p2-report-summary");
+    if (!headingArea) {
+      headingArea = document.createElement("div");
+      headingArea.className = "p2-report-heading";
+      hero.insertBefore(headingArea, hero.firstChild);
+      headingArea.appendChild(heading);
+    }
+    if (!period) {
+      period = document.createElement("p");
+      period.className = "p2-report-period";
+      period.dataset.p2Derived = "true";
+      heading.insertAdjacentElement("afterend", period);
+    }
+    if (!badges) {
+      badges = document.createElement("div");
+      badges.className = "p2-report-badges";
+      badges.dataset.p2Derived = "true";
+      headingArea.appendChild(badges);
+    }
+    if (!summary) {
+      summary = document.createElement("div");
+      summary.className = "p2-report-summary";
+      summary.dataset.p2Derived = "true";
+      headingArea.insertAdjacentElement("afterend", summary);
+    }
+
+    const modelLabel = String(analysisContext?.modelId || "p2").toUpperCase();
+    const replaceModelLabel = (value) => String(value || "").replace(/\bP[234]\b/g, modelLabel);
+    const metadataParts = metadata.textContent.split("/").map((value) => value.trim());
+    const summaryItems = [
+      ["対象", replaceModelLabel((metadataParts[0] || "-").replace(/^対象:\s*/, ""))],
+      ["固定母集団", (metadataParts[1] || "-").replace(/^固定母集団\s*/, "")],
+      ["分析期間", metadataParts[2] || "-"],
+      ["対象月数", metadataParts[3] || "-"],
+    ];
+    summary.replaceChildren();
+    summaryItems.forEach(([label, value]) => {
+      const item = document.createElement("div");
+      const itemLabel = document.createElement("span");
+      const itemValue = document.createElement("span");
+      item.className = "p2-report-summary-item";
+      itemLabel.className = "p2-report-summary-label";
+      itemValue.className = "p2-report-summary-value";
+      itemLabel.textContent = label;
+      itemValue.textContent = value;
+      item.append(itemLabel, itemValue);
+      summary.appendChild(item);
+    });
+    period.textContent = (metadataParts[2] || "").replace(/\s+-\s+/, "–");
+    if (!heading.dataset.p2CompactTitle) {
+      heading.dataset.p2CompactTitle = heading.textContent.replace(
+        /\s+20\d{2}\s*-\s*20\d{2}\s*$/,
+        "",
+      );
+    }
+    heading.textContent = replaceModelLabel(heading.dataset.p2CompactTitle);
+
+    badges.replaceChildren();
+    String(status?.textContent || "").split("/").map((value) => value.trim())
+      .filter(Boolean)
+      .forEach((value) => {
+        const badge = document.createElement("span");
+        badge.className = "p2-report-badge";
+        badge.textContent = value.replace(/:\s*/g, " ");
+        if (/完全性\s*PASS/i.test(value)) badge.classList.add("is-pass");
+        badges.appendChild(badge);
+      });
+    metadata.hidden = true;
+    if (status) status.hidden = true;
+    if (note) {
+      note.textContent = replaceModelLabel(note.textContent);
+      note.classList.add("p2-report-note");
+      hero.appendChild(note);
+    }
+  }
+
+  // [T3817] 主要分析と補助分析menuを用途別のcardへ再配置する。
   function registDatasetNavigationLayout() {
     registDatasetNavigationStyle();
-    const descriptions = Object.freeze({
-      "単独指標": "1つの条件だけで抽出した結果を確認します。",
-      "2因子組み合わせ": "2つの条件が同時に成立する結果を確認します。",
-      "3因子組み合わせ": "3つの条件が同時に成立する結果を確認します。",
-      "条件別結果": "単独・2因子・3因子の全条件を同じ表で確認します。",
-      "月別（YYYY-MM）基準成績": "基準シグナルの件数・正解率を月単位で確認します。",
-      "候補の月次安定性": "注目候補の月次中央値とばらつきを比較します。",
-    });
-    const sectionNames = new Set(["分析ナビゲーション", "月次・安定性"]);
-    Array.from(document.querySelectorAll(".wrap > h2"))
-      .filter((heading) => sectionNames.has(heading.textContent.trim()))
-      .forEach((heading) => {
-        const grid = heading.nextElementSibling;
-        if (!grid?.classList.contains("grid")) return;
-        grid.classList.add("p2-navigation-grid");
-        Array.from(grid.querySelectorAll(":scope > .card")).forEach((card) => {
-          const cardHeading = card.querySelector("h3");
-          const label = cardHeading?.textContent.trim() || "";
-          const link = card.querySelector("a.btn");
-          let description = card.querySelector("p");
-          card.classList.add("p2-navigation-card");
-          if (!description && descriptions[label]) {
-            description = document.createElement("p");
-            if (link) card.insertBefore(description, link);
-            else card.appendChild(description);
-          }
-          if (description && descriptions[label]) {
-            description.textContent = descriptions[label];
-          }
-        });
-      });
+    const wrap = document.querySelector(".wrap");
+    if (!wrap) return;
+
+    const selectSection = (labels) => Array.from(wrap.querySelectorAll(":scope > h2"))
+      .find((heading) => labels.includes(heading.textContent.trim()));
+    const selectCard = (labels) => Array.from(wrap.querySelectorAll(".card h3"))
+      .find((heading) => labels.includes(heading.textContent.trim()))
+      ?.closest(".card");
+    const updateCard = (card, title, description, buttonLabel, className) => {
+      if (!card) return;
+      const heading = card.querySelector("h3");
+      const link = card.querySelector("a.btn");
+      let paragraph = card.querySelector("p");
+      if (!paragraph) {
+        paragraph = document.createElement("p");
+        if (link) card.insertBefore(paragraph, link);
+        else card.appendChild(paragraph);
+      }
+      if (heading) heading.textContent = title;
+      paragraph.textContent = description;
+      if (link) link.textContent = buttonLabel;
+      card.classList.add(className);
+    };
+    const removeEmptySection = (heading) => {
+      if (!heading) return;
+      const grid = heading.nextElementSibling;
+      if (grid?.classList.contains("grid") && !grid.querySelector(":scope > .card")) {
+        grid.remove();
+        heading.remove();
+      }
+    };
+
+    const attentionCard = selectCard(["エントリー数・正解率 注目条件", "注目条件"]);
+    const multipleCard = selectCard(["複数条件組み合わせ"]);
+    const conditionCard = selectCard(["条件別結果一覧", "条件別結果"]);
+    const monthlyCard = selectCard(["月別（YYYY-MM）基準成績", "全体の月別基準成績"]);
+    const stabilityCard = selectCard(["候補の月次安定性", "条件別の月次安定性"]);
+
+    const attentionSection = selectSection(["注目条件分析", "主要分析"]);
+    const multipleSection = selectSection(["OR条件分析", "複数条件組み合わせ"]);
+    const navigationSection = selectSection(["分析ナビゲーション", "分析メニュー"]);
+    const monthlySection = selectSection(["月次・安定性"]);
+    const primaryGrid = attentionSection?.nextElementSibling;
+    const menuGrid = navigationSection?.nextElementSibling;
+
+    if (attentionSection && primaryGrid?.classList.contains("grid")) {
+      attentionSection.textContent = "主要分析";
+      primaryGrid.classList.add("p2-primary-analysis-grid");
+      if (attentionCard) primaryGrid.appendChild(attentionCard);
+      if (multipleCard) primaryGrid.appendChild(multipleCard);
+    }
+    updateCard(
+      attentionCard,
+      "注目条件",
+      "件数・正解率・増加率を横断し、実運用の候補を確認します。",
+      "注目条件を見る",
+      "p2-primary-analysis-card",
+    );
+    updateCard(
+      multipleCard,
+      "複数条件組み合わせ",
+      "複数の条件をORで結合し、件数拡大と成績の変化を比較します。",
+      "組み合わせを見る",
+      "p2-primary-analysis-card",
+    );
+
+    if (navigationSection && menuGrid?.classList.contains("grid")) {
+      navigationSection.textContent = "分析メニュー";
+      menuGrid.classList.add("p2-analysis-menu-grid");
+      if (conditionCard) menuGrid.appendChild(conditionCard);
+      if (monthlyCard) menuGrid.appendChild(monthlyCard);
+      if (stabilityCard) menuGrid.appendChild(stabilityCard);
+    }
+    updateCard(
+      conditionCard,
+      "条件別結果一覧",
+      "単独・2因子・3因子・OR条件を切り替え、全条件を検索します。",
+      "一覧を開く",
+      "p2-analysis-menu-card",
+    );
+    updateCard(
+      monthlyCard,
+      "全体の月別基準成績",
+      "固定母集団となる基準シグナル全体を月単位で集計します。条件別の集計ではありません。",
+      "月別を見る",
+      "p2-analysis-menu-card",
+    );
+    updateCard(
+      stabilityCard,
+      "条件別の月次安定性",
+      "選定済み候補の月次中央値とばらつきを比較します。OR条件は対象外です。",
+      "安定性を見る",
+      "p2-analysis-menu-card",
+    );
+
+    removeEmptySection(multipleSection);
+    removeEmptySection(monthlySection);
   }
 
   // [T3818] dataset navigation専用styleを重複なしで登録する。
@@ -826,33 +1064,175 @@
     const style = document.createElement("style");
     style.id = "p2-dataset-navigation-style";
     style.textContent = `
-      .p2-navigation-grid {
+      .p2-primary-analysis-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 16px;
+        gap: 14px;
       }
-      .p2-navigation-card {
+      .p2-report-header {
+        overflow: hidden;
+        padding: 0;
+        border: 1px solid #cbd8e8;
+        border-radius: 18px;
+        background: #fff;
+        box-shadow: 0 8px 24px rgb(32 61 95 / 8%);
+      }
+      .p2-report-heading {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: start;
+        gap: 24px;
+        padding: 22px 26px 18px;
+        background: linear-gradient(110deg, #18365f, #244d80);
+        color: #fff;
+      }
+      .p2-report-heading h1 {
+        margin: 0;
+      }
+      .p2-report-period {
+        margin: 5px 0 0;
+        color: #d9e7f8;
+        font-size: 16px;
+        font-weight: 700;
+      }
+      .p2-report-badges {
         display: flex;
-        min-height: 156px;
-        flex-direction: column;
-        padding: 20px;
-        border-top: 4px solid #2f5f9f;
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px;
       }
-      .p2-navigation-card h3 {
-        margin: 0 0 10px;
+      .p2-report-badge {
+        display: inline-flex;
+        min-height: 32px;
+        align-items: center;
+        padding: 5px 12px;
+        border: 1px solid rgb(255 255 255 / 26%);
+        border-radius: 999px;
+        background: rgb(255 255 255 / 13%);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .p2-report-badge.is-pass {
+        border-color: #8addb4;
+        background: #daf6e8;
+        color: #0e653d;
+      }
+      .p2-report-summary {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+        padding: 18px 26px;
+      }
+      .p2-report-summary-item {
+        min-height: 76px;
+        padding: 12px 15px;
+        border: 1px solid #e1e7ef;
+        border-radius: 11px;
+        background: #f8fafc;
+      }
+      .p2-report-summary-label,
+      .p2-report-summary-value {
+        display: block;
+      }
+      .p2-report-summary-label {
+        margin-bottom: 3px;
+        color: #65748b;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .p2-report-summary-value {
+        color: #172033;
+        font-size: 18px;
+        font-weight: 800;
+        line-height: 1.4;
+      }
+      .p2-report-header .p2-report-note {
+        margin: 0 26px 20px;
+        padding: 12px 15px;
+        border-left: 4px solid #2f69b2;
+        border-radius: 7px;
+        background: #edf4ff;
+        color: #33445c;
+      }
+      .p2-primary-analysis-card {
+        display: flex;
+        min-height: 132px;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 22px 24px;
+        border: 1px solid #a8c4e5;
+        background: linear-gradient(135deg, #edf4ff, #f8fbff);
+        box-shadow: 0 5px 16px rgb(36 77 128 / 7%);
+      }
+      .p2-primary-analysis-card:nth-child(2) {
+        border-color: #b7c8df;
+        background: linear-gradient(135deg, #f1f5fb, #fbfcfe);
+      }
+      .p2-primary-analysis-card h3,
+      .p2-analysis-menu-card h3 {
+        margin: 0 0 6px;
         color: #172b4d;
       }
-      .p2-navigation-card p {
-        margin: 0 0 18px;
-        color: #526277;
-        line-height: 1.7;
+      .p2-primary-analysis-card h3 {
+        font-size: 21px;
       }
-      .p2-navigation-card .btn {
-        align-self: flex-start;
+      .p2-primary-analysis-card p,
+      .p2-analysis-menu-card p {
+        margin: 0;
+        color: #526277;
+        line-height: 1.6;
+      }
+      .p2-primary-analysis-card .btn {
+        min-width: 150px;
+        flex: 0 0 auto;
         margin-top: auto;
+        text-align: center;
+      }
+      .p2-analysis-menu-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        padding: 14px;
+        border: 1px solid #d7e0eb;
+        border-radius: 14px;
+        background: #fff;
+      }
+      .p2-analysis-menu-card {
+        display: flex;
+        min-height: 116px;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 16px 18px;
+        border: 1px solid #dce5ef;
+        background: #f8fafc;
+      }
+      .p2-analysis-menu-card .btn {
+        min-width: 112px;
+        margin-top: auto;
+        text-align: center;
       }
       @media (max-width: 800px) {
-        .p2-navigation-grid {
+        .p2-report-heading,
+        .p2-report-summary {
           grid-template-columns: minmax(0, 1fr);
+        }
+        .p2-report-badges {
+          grid-column: 1;
+          grid-row: auto;
+          justify-content: flex-start;
+        }
+        .p2-primary-analysis-grid,
+        .p2-analysis-menu-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .p2-primary-analysis-card .btn,
+        .p2-analysis-menu-card .btn {
+          display: block;
+          margin-top: 14px;
         }
       }
     `;
@@ -1033,7 +1413,10 @@
     if (pageType !== "analysis") return false;
 
     const analysisKey = request.analysis || "monthly";
-    if (analysisKey === "monthly") return false;
+    if (analysisKey === "monthly") {
+      registMonthlyBaselineDescription();
+      return false;
+    }
     if (analysisKey === "monthly_candidate_stability") {
       registMonthlyCandidateStabilityView(viewModel, request.dataset);
       return true;
@@ -1068,6 +1451,24 @@
     document.title = title;
   }
 
+  // 月別基準成績が条件別集計ではなく固定母集団全体の集計であることを明示する。
+  function registMonthlyBaselineDescription() {
+    const wrap = document.querySelector(".wrap");
+    if (!wrap) return;
+    registAnalysisHeading(
+      "全体の月別基準成績",
+      "固定母集団となる基準シグナル全体について、月ごとの件数と正解率を確認します。",
+    );
+    let note = wrap.querySelector('[data-p2-analysis-note="monthly-baseline"]');
+    if (!note) {
+      note = document.createElement("p");
+      note.className = "note";
+      note.dataset.p2AnalysisNote = "monthly-baseline";
+      selectAnalysisInsertionPoint(wrap).insertAdjacentElement("afterend", note);
+    }
+    note.textContent = "固定母集団となる基準シグナル全体を月単位で集計します。条件別の集計ではありません。";
+  }
+
   // [F3611] 現行候補の月次件数・正解率分布を独立した安定性表へ登録する。
   function registMonthlyCandidateStabilityView(viewModel, datasetValue) {
     const calculatedData = viewModel.calculatedData;
@@ -1078,9 +1479,12 @@
 
     const dataset = selectBreadcrumbValue(datasetValue || viewModel.dataset);
     const wrap = clearAnalysisTemplateContent();
+    const targetDescription = calculatedData?.horizonUnit === "bar"
+      ? "件数がある通常条件"
+      : "選定済みの注目候補";
     registAnalysisHeading(
-      "候補の月次安定性",
-      `${conditions.length.toLocaleString("ja-JP")}候補について、月ごとの件数と5D・10D・20D正解率のばらつきを確認します。`,
+      "条件別の月次安定性",
+      `${targetDescription}${conditions.length.toLocaleString("ja-JP")}件について、月ごとの件数と5D・10D・20D正解率のばらつきを確認します。`,
     );
 
     const section = document.createElement("section");
@@ -1090,7 +1494,7 @@
     section.className = "card";
     section.dataset.p2AnalysisView = "monthly-candidate-stability";
     note.className = "note";
-    note.textContent = "月3件以上の指標は、該当月だけを対象にしています。標準偏差が小さいほど、月ごとの正解率のばらつきが小さいことを示します。";
+    note.textContent = `${targetDescription}を対象にしています。OR条件は対象に含みません。月3件以上の指標は該当月だけを対象とし、標準偏差が小さいほど月ごとの正解率のばらつきが小さいことを示します。`;
     tableWrap.className = "table-wrap";
     table.className = "focus-table p2-monthly-stability-table";
     table.dataset.p2MonthlyStabilityTable = "true";
@@ -1289,7 +1693,10 @@
     const request = { page: defaultPage };
 
     for (const [key, value] of query.entries()) {
-      if (!allowedQueryKeys.has(key) || !allowedValuePattern.test(value)) {
+      const isAllowedValue = key === "q"
+        ? allowedSearchPattern.test(value)
+        : allowedValuePattern.test(value);
+      if (!allowedQueryKeys.has(key) || !isAllowedValue) {
         throw new Error(`許可されていない画面指定です: ${key}`);
       }
       if (key === "page" && value !== defaultPage) {
@@ -1441,35 +1848,28 @@
     if (request.page !== "conditions") return;
     if (!viewModel.calculatedData) return;
 
-    const typeCondition = request.type || "all";
-    if (!["all", "single", "pair", "triple", "or"].includes(typeCondition)) {
-      throw new Error(`許可されていない条件種別です: ${request.type}`);
-    }
-
     const conditions = viewModel.calculatedData?.conditions;
+    const rankingConditions = viewModel.calculatedData?.rankingConditions || [];
     const orConditions = viewModel.calculatedData?.orConditions;
-    if (!Array.isArray(conditions) || !Array.isArray(orConditions)) {
+    if (!Array.isArray(conditions)
+      || !Array.isArray(rankingConditions)
+      || !Array.isArray(orConditions)) {
       throw new Error("条件一覧と月次計算JSONの件数が一致しません。");
     }
-    const selectedConditions = typeCondition === "or"
-      ? orConditions
-      : conditions.filter((condition) => (
-        typeCondition === "all" || condition.conditionType === typeCondition
-      ));
-    viewModel.slots["tbody-001"] = selectedConditions.map(
+    const conditionById = new Map();
+    [...conditions, ...rankingConditions, ...orConditions].forEach((condition) => {
+      const conditionId = String(condition?.id || "");
+      if (conditionId && !conditionById.has(conditionId)) {
+        conditionById.set(conditionId, condition);
+      }
+    });
+    viewModel.slots["tbody-001"] = Array.from(conditionById.values()).map(
       (condition) => createStandardConditionRow(condition, viewModel.dataset),
     );
 
-    const labelByType = Object.freeze({
-      all: "条件別結果一覧",
-      single: "単独条件一覧",
-      pair: "2因子条件一覧",
-      triple: "3因子条件一覧",
-      or: "複数条件組み合わせ",
-    });
     const heading = document.querySelector(".hero h1");
-    if (heading) heading.textContent = labelByType[typeCondition];
-    document.title = labelByType[typeCondition];
+    if (heading) heading.textContent = "条件別結果一覧";
+    document.title = "条件別結果一覧";
   }
 
   // [T431] queryで選択した条件の月次・年次・rolling表を計算JSONから作成する。
@@ -1931,8 +2331,8 @@
       single: "単独",
       pair: "2因子",
       triple: "3因子",
-      or2: "OR2",
-      or3: "OR3",
+      or2: "OR条件（2条件）",
+      or3: "OR条件（3条件）",
     };
     return labels[condition.conditionType] || String(condition.conditionType || "-");
   }
@@ -2371,6 +2771,41 @@
         ? row[2].map((cell) => selectNodeText(cell).trim())
         : [],
     }));
+    const typeLabelByValue = Object.freeze({
+      all: "",
+      single: "単独",
+      pair: "2因子",
+      triple: "3因子",
+      or: "OR条件",
+    });
+    const conditionQuery = new URLSearchParams(window.location.search);
+    const queryType = conditionQuery.get("type") || "all";
+    inputSearch.value = conditionQuery.get("q") || "";
+    const selectConditionType = document.createElement("select");
+    selectConditionType.id = "ct";
+    selectConditionType.setAttribute("aria-label", "条件種別");
+    [
+      ["all", "すべて"],
+      ["single", "単独条件"],
+      ["pair", "2因子条件"],
+      ["triple", "3因子条件"],
+      ["or", "OR条件"],
+    ].forEach(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      selectConditionType.appendChild(option);
+    });
+    selectConditionType.value = Object.prototype.hasOwnProperty.call(
+      typeLabelByValue,
+      queryType,
+    )
+      ? queryType
+      : "all";
+    const conditionTypeLabel = document.createElement("label");
+    conditionTypeLabel.textContent = "条件種別 ";
+    conditionTypeLabel.appendChild(selectConditionType);
+    inputSearch.before(conditionTypeLabel);
     let filteredRows = sourceRows.slice();
     let pageIndex = 0;
     let sortColumn = 11;
@@ -2432,13 +2867,23 @@
       buttonNext.disabled = pageIndex >= pageCount - 1;
       registHoldingStatistics();
     };
-    const filterRows = () => {
+    const selectFilteredRows = () => {
       const searchText = inputSearch.value.trim().toLocaleLowerCase("ja");
-      filteredRows = searchText
-        ? sourceRows.filter((row) => row.cells.some(
+      const selectedTypeLabel = typeLabelByValue[selectConditionType.value] || "";
+      return sourceRows.filter((row) => {
+        const rowType = row.cells[2] || "";
+        const matchesType = !selectedTypeLabel
+          || (selectConditionType.value === "or"
+            ? rowType.startsWith(selectedTypeLabel)
+            : rowType === selectedTypeLabel);
+        const matchesSearch = !searchText || row.cells.some(
           (cell) => cell.toLocaleLowerCase("ja").includes(searchText),
-        ))
-        : sourceRows.slice();
+        );
+        return matchesType && matchesSearch;
+      });
+    };
+    const filterRows = () => {
+      filteredRows = selectFilteredRows();
       pageIndex = 0;
       sortRows();
       updateSortState();
@@ -2456,7 +2901,20 @@
       void render().catch(registRuntimeError);
     };
     const registEvents = () => {
-      inputSearch.oninput = filterRows;
+      inputSearch.oninput = () => {
+        const url = new URL(window.location.href);
+        if (inputSearch.value.trim()) url.searchParams.set("q", inputSearch.value.trim());
+        else url.searchParams.delete("q");
+        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+        filterRows();
+      };
+      selectConditionType.onchange = () => {
+        const url = new URL(window.location.href);
+        if (selectConditionType.value === "all") url.searchParams.delete("type");
+        else url.searchParams.set("type", selectConditionType.value);
+        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+        filterRows();
+      };
       selectPageSize.onchange = () => {
         pageIndex = 0;
         void render().catch(registRuntimeError);
@@ -2485,6 +2943,7 @@
       updateSortState();
     };
 
+    filteredRows = selectFilteredRows();
     sortRows();
     viewModel.slots["tbody-001"] = [];
     return { render, registEvents };
