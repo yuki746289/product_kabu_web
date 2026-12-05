@@ -1,0 +1,14 @@
+/* 案件78 / 2026-12-05 / 製品ページの表示設定領域だけに適用 */
+#graphSettings { margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; background: white; }
+#graphSettings > summary { cursor: pointer; padding: 12px 14px; color: var(--text); }
+#graphSettings > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
+#settingsToggleText { font-size: 14px; margin-left: 4px; }
+#settingsSelection { margin-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
+#graphSettings > .controls { display: grid; gap: 13px; margin: 0; padding: 16px 18px; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; }
+.sampleRadioGroup { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
+.sampleRadioGroup > span { flex: 0 0 90px; font-size: 13px; font-weight: 600; }
+.sampleChoices { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.sampleChoices > label { cursor: pointer; white-space: nowrap; }
+.sampleChoices > label > input { accent-color: var(--accent); margin: 0 4px 0 0; vertical-align: middle; }
+#graphSettings > .controls > label { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+#graphSettings > .controls > label > select { margin-left: 45px; }

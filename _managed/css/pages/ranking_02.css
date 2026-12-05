@@ -1,0 +1,11 @@
+
+.p2-freq-1{font-weight:700!important;color:#174a7c!important;background:#e7f1ff!important}
+.p2-freq-2{font-weight:800!important;color:#0d3b66!important;background:#cfe5ff!important}
+.p2-freq-3{font-weight:800!important;color:#fff!important;background:#2f6fab!important}
+.metric-legend{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0 16px}
+.metric-legend span{padding:3px 8px;border-radius:6px}
+.focus-table thead tr:first-child th:nth-child(2),.focus-table tbody td:nth-child(2){width:280px;min-width:280px;max-width:280px;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}
+.focus-table tbody td:nth-child(2) a{display:block;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.focus-table tbody tr:nth-child(5n) td{border-bottom:3px solid #94a3b8!important}
+.p2-growth-500{font-weight:700!important;color:#174a7c!important;background:#e7f1ff!important}
+.p2-growth-1000{font-weight:800!important;color:#5b2a86!important;background:#efe4ff!important}

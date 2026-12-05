@@ -1,5 +1,5 @@
 /**
- * 更新日時: 2026/11/23
+ * 更新日時: 2026/12/04
  * 処理概要: [S004] release.3.0.0固定テンプレートの許可slotだけを階層JSONから更新する。
  * 前回バージョンとの違い:
  * - [MOD]: release.2表示モデルを廃止し、release.3固定DOM用の構造化node slotへ変更する。
@@ -14,6 +14,7 @@
  * - [MOD]: [F5232] Graph画面にもElectron月次runのdata sourceを明示する。
  * - [MOD]: [F5233] 比較画面の説明を最小IPC payloadの現在件数へ揃える。
  * - [MOD]: [F5605] 要求した分析セットと応答・計算結果のID不一致を拒否する。
+ * - [ADD]: [T7502] factor注目条件とOR注目条件を別表で表示する。
  */
 (function () {
   "use strict";
@@ -21,7 +22,7 @@
   const allowedQueryKeys = new Set([
     "page", "dataset", "condition", "condition_type", "type", "view", "ranking",
     "subject_type", "subject", "chart", "analysis", "report", "part", "run",
-    "analysis_set", "q",
+    "analysis_set", "family", "q",
   ]);
   const allowedValuePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
   const allowedSearchPattern = /^[^\u0000-\u001F\u007F]{1,120}$/;
@@ -150,6 +151,8 @@
     if (Object.keys(holdingStatisticsBySubject).length === 0) {
       holdingStatisticsBySubject = viewModel.holdingStatistics || {};
     }
+    registAttentionConditionSlots(pageType, viewModel);
+    registAttentionOrSection(pageType, viewModel);
     registCalculatedTableHeaders(pageType);
     const conditionIndexController = createConditionIndexController(pageType, viewModel);
     if (conditionIndexController) {
@@ -169,7 +172,7 @@
     }
     if (pageType === "dataset") {
       registDatasetOverviewLayout(calculatedContext);
-      registDatasetNavigationLayout();
+      registDatasetNavigationLayout(selectBreadcrumbValue(query.get("dataset")));
       removeLegacyDatasetSwitcher();
     }
     document.documentElement.dataset.p2RuntimeReady = "true";
@@ -201,7 +204,15 @@
     textNodes.forEach((node) => {
       let textValue = node.nodeValue || "";
       labelByDay.forEach((barLabel, dayLabel) => {
-        textValue = textValue.replaceAll(dayLabel, barLabel);
+        const escapedDayLabel = dayLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const boundedDayLabel = new RegExp(
+          `(^|[^0-9A-Z])${escapedDayLabel}(?=$|[^0-9A-Z])`,
+          "g",
+        );
+        textValue = textValue.replace(
+          boundedDayLabel,
+          (_matched, prefix) => `${prefix}${barLabel}`,
+        );
       });
       textValue = textValue
         .replaceAll("5/10/20\u65e5", "5/10/20\u672c")
@@ -337,12 +348,16 @@
     const subjectKey = selectBreadcrumbValue(query.get("subject"));
     const analysisKey = selectBreadcrumbValue(query.get("analysis"));
     const typeCondition = selectBreadcrumbValue(query.get("type"));
+    const conditionFamily = selectBreadcrumbValue(query.get("family"));
+    const rankingContext = selectBreadcrumbValue(query.get("ranking"));
     const items = selectBreadcrumbItems(
       pageType,
       datasetKey,
       subjectKey,
       analysisKey,
       typeCondition,
+      conditionFamily,
+      rankingContext,
       analysisContext,
     );
     const navigation = document.createElement("nav");
@@ -395,6 +410,8 @@
     subjectKey,
     analysisKey = "",
     typeCondition = "",
+    conditionFamily = "",
+    rankingContext = "",
     analysisContext = null,
   ) {
     const items = [{ label: "ホーム", href: "index.html" }];
@@ -413,24 +430,36 @@
     } else if (pageType === "dataset") {
       items[items.length - 1].href = "";
     } else if (pageType === "conditions") {
-      const label = typeCondition === "or" ? "複数条件組み合わせ" : "条件一覧";
+      const isOrFamily = conditionFamily === "or"
+        || typeCondition === "or"
+        || typeCondition.startsWith("factor_or_");
+      const label = isOrFamily ? "OR条件 結果一覧" : "1～3因子 条件別結果一覧";
       items.push({ label, href: "" });
     } else if (pageType === "condition") {
       items.push({
         label: "条件一覧",
-        href: createBreadcrumbUrl("conditions.html", { dataset: datasetKey }),
+        href: createBreadcrumbUrl("conditions.html", { dataset: datasetKey, family: "factor" }),
       });
       items.push({ label: "条件詳細", href: "" });
     } else if (pageType === "or-condition") {
       items.push({
         label: "複数条件組み合わせ",
-        href: createBreadcrumbUrl("conditions.html", { dataset: datasetKey, type: "or" }),
+        href: createBreadcrumbUrl("conditions.html", { dataset: datasetKey, family: "or" }),
       });
       items.push({ label: "組み合わせ詳細", href: "" });
     } else if (pageType === "ranking") {
-      items.push({ label: "注目条件", href: "" });
+      items.push({
+        label: conditionFamily === "or" ? "OR条件の注目条件" : "1～3因子の注目条件",
+        href: "",
+      });
     } else if (pageType === "graph") {
-      registGraphBreadcrumbItems(items, datasetKey, subjectKey);
+      registGraphBreadcrumbItems(
+        items,
+        datasetKey,
+        subjectKey,
+        conditionFamily,
+        rankingContext,
+      );
     } else if (pageType === "comparison") {
       items.push({ label: "比較分析", href: "" });
     } else if (pageType === "validation") {
@@ -610,16 +639,27 @@
   }
 
   // [F3604] graph subject種別に対応する一覧・詳細pageを追加する。
-  function registGraphBreadcrumbItems(items, datasetKey, subjectKey) {
-    if (/^h-/.test(subjectKey)) {
+  function registGraphBreadcrumbItems(
+    items,
+    datasetKey,
+    subjectKey,
+    conditionFamily = "factor",
+    rankingContext = "",
+  ) {
+    if (rankingContext === "factor") {
       items.push({
-        label: "注目条件",
-        href: createBreadcrumbUrl("ranking.html", { dataset: datasetKey }),
+        label: "1～3因子の注目条件",
+        href: createBreadcrumbUrl("ranking.html", { dataset: datasetKey, family: "factor" }),
       });
-    } else if (/^or-/.test(subjectKey)) {
+    } else if (rankingContext === "or") {
       items.push({
-        label: "複数条件組み合わせ",
-        href: createBreadcrumbUrl("conditions.html", { dataset: datasetKey, type: "or" }),
+        label: "OR条件の注目条件",
+        href: createBreadcrumbUrl("ranking.html", { dataset: datasetKey, family: "or" }),
+      });
+    } else if (/^or-/.test(subjectKey) || conditionFamily === "or") {
+      items.push({
+        label: "OR条件 結果一覧",
+        href: createBreadcrumbUrl("conditions.html", { dataset: datasetKey, family: "or" }),
       });
       items.push({
         label: "複数条件組み合わせ詳細",
@@ -663,30 +703,57 @@
 
   // [F3605] [L3605] 戻るlinkへ安全な履歴移動とpage別fallbackを設定する。
   function registPageBackLink(pageType, query) {
-    const backLink = document.getElementById("p2BackLink");
+    const legacyGraphBackLink = pageType === "graph"
+      ? document.querySelector(
+        'a.btn[href^="conditions.html"], a.btn[href^="ranking.html"]',
+      )
+      : null;
+    const backLink = document.getElementById("p2BackLink")
+      || legacyGraphBackLink
+      || Array.from(document.querySelectorAll("a")).find(
+        (link) => link.textContent.trim() === "\u2190 \u623b\u308b",
+      );
     if (!backLink) return;
 
-    //値設定 : page別fallback
+    // Electron?????????dataset???????????????????
+    backLink.id = "p2BackLink";
+    backLink.dataset.p2BackLink = "true";
     backLink.href = selectBackFallbackUrl(pageType, query);
-
-    //戻るlink選択の場合
-    backLink.addEventListener("click", (event) => {
-      if (!hasSameApplicationReferrer()) return;
-
-      //履歴移動
-      event.preventDefault();
-      window.history.back();
-    });
   }
 
-  // [T3606] 現在pageとqueryに対応する戻るfallback URLを取得する。
+  // [T3606] ??page?query???????fallback URL??????
   function selectBackFallbackUrl(pageType, query) {
     const datasetKey = selectBreadcrumbValue(query.get("dataset"));
+    const conditionFamily = query.get("family") === "or" ? "or" : "factor";
+    if (pageType === "condition") {
+      return createBreadcrumbUrl("conditions.html", {
+        dataset: datasetKey,
+        family: "factor",
+      });
+    }
+    if (pageType === "or-condition") {
+      return createBreadcrumbUrl("conditions.html", {
+        dataset: datasetKey,
+        family: "or",
+      });
+    }
+    if (pageType === "graph") {
+      const subjectKey = selectBreadcrumbValue(query.get("subject"));
+      const rankingContext = selectBreadcrumbValue(query.get("ranking"));
+      if (["factor", "or"].includes(rankingContext)) {
+        return createBreadcrumbUrl("ranking.html", {
+          dataset: datasetKey,
+          family: rankingContext,
+        });
+      }
+      return createBreadcrumbUrl("conditions.html", {
+        dataset: datasetKey,
+        family: /^or-/.test(subjectKey) ? "or" : conditionFamily,
+      });
+    }
     const fallbackPageByType = {
       dataset: "index.html",
       conditions: "dataset.html",
-      condition: "conditions.html",
-      "or-condition": "conditions.html",
       ranking: "dataset.html",
       comparison: "index.html",
       validation: "dataset.html",
@@ -703,25 +770,6 @@
   }
 
   // [T3607] 直前URLが同一application内の別pageであることを確認する。
-  function hasSameApplicationReferrer() {
-    if (!document.referrer) return false;
-
-    try {
-      const currentUrl = new URL(window.location.href);
-      const referrerUrl = new URL(document.referrer, currentUrl);
-      const isAllowedPage = /\/(?:index|dataset|conditions|condition|or-condition|ranking|graph|comparison|validation|signal|analysis)\.html$/.test(
-        referrerUrl.pathname,
-      );
-      const currentRoot = currentUrl.pathname.replace(/[^/]+$/, "");
-      return referrerUrl.origin === currentUrl.origin
-        && referrerUrl.pathname.startsWith(currentRoot)
-        && referrerUrl.href !== currentUrl.href
-        && isAllowedPage;
-    } catch (_error) {
-      return false;
-    }
-  }
-
   // [F3606] dataset配下の既存navigationを現在datasetと共通pageへ統一する。
   function registDatasetNavigation(pageType, query) {
     const datasetKey = selectBreadcrumbValue(query.get("dataset"));
@@ -780,7 +828,7 @@
       link.href = `${target[0]}?${parameters.toString()}`;
     });
 
-    registDatasetNavigationLayout();
+    registDatasetNavigationLayout(datasetKey);
   }
 
   // 旧画面のデータセット切替欄は、ホーム画面の分析データセット設定と重複するため表示しない。
@@ -956,7 +1004,7 @@
   }
 
   // [T3817] 主要分析と補助分析menuを用途別のcardへ再配置する。
-  function registDatasetNavigationLayout() {
+  function registDatasetNavigationLayout(datasetKey) {
     registDatasetNavigationStyle();
     const wrap = document.querySelector(".wrap");
     if (!wrap) return;
@@ -992,7 +1040,7 @@
 
     const attentionCard = selectCard(["エントリー数・正解率 注目条件", "注目条件"]);
     const multipleCard = selectCard(["複数条件組み合わせ"]);
-    const conditionCard = selectCard(["条件別結果一覧", "条件別結果"]);
+    const conditionCard = selectCard(["条件別結果一覧", "条件別結果", "1～3因子の条件結果"]);
     const monthlyCard = selectCard(["月別（YYYY-MM）基準成績", "全体の月別基準成績"]);
     const stabilityCard = selectCard(["候補の月次安定性", "条件別の月次安定性"]);
 
@@ -1002,6 +1050,11 @@
     const monthlySection = selectSection(["月次・安定性"]);
     const primaryGrid = attentionSection?.nextElementSibling;
     const menuGrid = navigationSection?.nextElementSibling;
+    let orConditionCard = menuGrid?.querySelector('[data-p2-condition-family="or"]') || null;
+    if (!orConditionCard && conditionCard) {
+      orConditionCard = conditionCard.cloneNode(true);
+      orConditionCard.dataset.p2ConditionFamily = "or";
+    }
 
     if (attentionSection && primaryGrid?.classList.contains("grid")) {
       attentionSection.textContent = "主要分析";
@@ -1011,33 +1064,51 @@
     }
     updateCard(
       attentionCard,
-      "注目条件",
-      "件数・正解率・増加率を横断し、実運用の候補を確認します。",
+      "1～3因子の注目条件",
+      "1～3因子から抽出した候補を、件数・正解率・増加率で確認します。",
       "注目条件を見る",
       "p2-primary-analysis-card",
     );
     updateCard(
       multipleCard,
-      "複数条件組み合わせ",
-      "複数の条件をORで結合し、件数拡大と成績の変化を比較します。",
-      "組み合わせを見る",
+      "OR条件の注目条件",
+      "1～3因子条件IDを組み合わせたOR条件から、注目候補を確認します。",
+      "OR注目条件を見る",
       "p2-primary-analysis-card",
     );
+    const attentionLink = attentionCard?.querySelector("a.btn");
+    const attentionOrLink = multipleCard?.querySelector("a.btn");
+    if (attentionLink) {
+      attentionLink.href = `ranking.html?dataset=${encodeURIComponent(datasetKey)}&family=factor#p2-factor-attention`;
+    }
+    if (attentionOrLink) {
+      attentionOrLink.href = `ranking.html?dataset=${encodeURIComponent(datasetKey)}&family=or#p2-or-attention`;
+    }
 
     if (navigationSection && menuGrid?.classList.contains("grid")) {
       navigationSection.textContent = "分析メニュー";
       menuGrid.classList.add("p2-analysis-menu-grid");
       if (conditionCard) menuGrid.appendChild(conditionCard);
+      if (orConditionCard) menuGrid.appendChild(orConditionCard);
       if (monthlyCard) menuGrid.appendChild(monthlyCard);
       if (stabilityCard) menuGrid.appendChild(stabilityCard);
     }
     updateCard(
       conditionCard,
-      "条件別結果一覧",
-      "単独・2因子・3因子・OR条件を切り替え、全条件を検索します。",
-      "一覧を開く",
+      "1～3因子の条件結果",
+      "1～3因子の条件を一覧表示し、ページ内で因子数を切り替えます。",
+      "1～3因子を見る",
       "p2-analysis-menu-card",
     );
+    updateCard(
+      orConditionCard,
+      "OR条件の結果",
+      "OR条件を一覧表示し、ページ内で組み合わせる条件数を切り替えます。",
+      "OR条件を見る",
+      "p2-analysis-menu-card",
+    );
+    registConditionFamilyButton(conditionCard, datasetKey, "factor");
+    registConditionFamilyButton(orConditionCard, datasetKey, "or");
     updateCard(
       monthlyCard,
       "全体の月別基準成績",
@@ -1055,6 +1126,20 @@
 
     removeEmptySection(multipleSection);
     removeEmptySection(monthlySection);
+  }
+
+  // [T7503] 1～3因子とOR条件を独立した2つの入口として配置する。
+  function registConditionFamilyButton(conditionCard, datasetKey, conditionFamily) {
+    if (!conditionCard) return;
+    conditionCard.dataset.p2ConditionFamily = conditionFamily;
+    conditionCard.querySelector(".p2-condition-entry-grid")?.remove();
+    const link = conditionCard.querySelector("a.btn");
+    if (!link) return;
+    const parameters = new URLSearchParams({
+      dataset: datasetKey,
+      family: conditionFamily,
+    });
+    link.href = `conditions.html?${parameters.toString()}`;
   }
 
   // [T3818] dataset navigation専用styleを重複なしで登録する。
@@ -1193,7 +1278,7 @@
         text-align: center;
       }
       .p2-analysis-menu-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 12px;
         padding: 14px;
         border: 1px solid #d7e0eb;
@@ -1708,6 +1793,34 @@
     return request;
   }
 
+  // [T7705] OR2・OR3の可変件数を配列件数と構成数で検証する。
+  function isValidOrConditionCollection(calculatedData) {
+    const listOrCondition = calculatedData?.orConditions;
+    if (!Array.isArray(listOrCondition)
+      || !Number.isInteger(calculatedData?.orConditionCount)
+      || calculatedData.orConditionCount !== listOrCondition.length) {
+      return false;
+    }
+    return listOrCondition.every((condition) => {
+      const numArity = Number(condition?.orArity);
+      const listComponent = condition?.components;
+      return [2, 3].includes(numArity)
+        && Array.isArray(listComponent)
+        && listComponent.length === numArity
+        && condition?.componentCount === numArity;
+    });
+  }
+
+  // [T7706] 月次計算JSONの共通契約と可変OR条件契約を検証する。
+  function isValidCalculatedData(calculatedData) {
+    return calculatedData?.calculationContractVersion === calculationContractVersion
+      && Array.isArray(calculatedData?.conditions)
+      && isValidOrConditionCollection(calculatedData)
+      && Array.isArray(calculatedData?.months)
+      && calculatedData?.views
+      && typeof calculatedData.views === "object";
+  }
+
   // [T421] [L404] latest・catalog・page pathを検証して表示payloadを取得する。
   async function selectPageViewModel(request) {
     const localViewModel = await selectLocalPageViewModel(request);
@@ -1762,15 +1875,16 @@
       }
       const calculatedData = await selectJson(`data/${calculatedPath}`);
       if (calculatedData.dataset !== dataset
-        || calculatedData.calculationContractVersion !== calculationContractVersion
-        || !Array.isArray(calculatedData.conditions)
-        || !Array.isArray(calculatedData.orConditions)
-        || calculatedData.orConditionCount !== 60
-        || !Array.isArray(calculatedData.months)
-        || typeof calculatedData.views !== "object") {
+        || !isValidCalculatedData(calculatedData)) {
         throw new Error(`月次計算JSON契約が不正です: ${dataset}`);
       }
       viewModel.calculatedData = calculatedData;
+      await registStaticConditionIndexData(
+        viewModel,
+        catalog,
+        dataset,
+        request.page,
+      );
     }
 
     //node描画modeの場合
@@ -1831,12 +1945,7 @@
     }
     if (calculatedData && (
       calculatedData.dataset !== viewModel.dataset
-      || calculatedData.calculationContractVersion !== calculationContractVersion
-      || !Array.isArray(calculatedData.conditions)
-      || !Array.isArray(calculatedData.orConditions)
-      || calculatedData.orConditionCount !== 60
-      || !Array.isArray(calculatedData.months)
-      || typeof calculatedData.views !== "object"
+      || !isValidCalculatedData(calculatedData)
     )) {
       throw new Error(`ローカル月次計算JSON契約が不正です: ${viewModel.dataset}`);
     }
@@ -1921,7 +2030,7 @@
     }
     //OR条件の場合
     if (request.page === "or-condition") {
-      if (viewModel.calculatedData?.orConditionCount !== 60) {
+      if (!isValidOrConditionCollection(viewModel.calculatedData)) {
         throw new Error(`有効OR条件件数が不正です: ${viewModel.calculatedData?.orConditionCount}`);
       }
       viewModel.slots = createOrConditionDetailSlots(
@@ -2045,7 +2154,7 @@
   }
 
   // [T2441] [T3806] [L3803] 条件payloadを基準36実列の共通行へ変換する。
-  function createStandardConditionRow(condition, dataset) {
+  function createStandardConditionRow(condition, dataset, rankingContext = "") {
     const winRates = [5, 10, 20]
       .map((horizon) => Number(condition[`win${horizon}dPct`]))
       .filter(Number.isFinite);
@@ -2055,7 +2164,14 @@
     const graphLink = [
       "a",
       {
-        href: `graph.html?dataset=${encodeURIComponent(dataset)}&subject_type=condition&subject=${encodeURIComponent(condition.slug || "")}`,
+        href: createBreadcrumbUrl("graph.html", {
+          dataset,
+          subject_type: "condition",
+          subject: condition.slug || "",
+          family: condition.orArity !== null && condition.orArity !== undefined
+            ? "or" : "factor",
+          ranking: rankingContext,
+        }),
         rel: "noopener",
         target: "_blank",
       },
@@ -2064,7 +2180,7 @@
     const values = [
       createNodeCell(String(condition.id || "-")),
       ["td", {}, [graphLink]],
-      createNodeCell(selectConditionTypeLabel(condition)),
+      createNodeCell(selectConditionTypeLabel(condition), "p2-condition-type-col"),
       createNodeCell(formatCalculatedNumber(condition.count, 0), "group-start"),
       createNodeCell(formatCalculatedNumber(condition.overallSharePct, 2)),
       createNodeCell(formatCalculatedNumber(condition.activeMonthRatePct, 2)),
@@ -2327,6 +2443,9 @@
 
   // [T2443] 条件種別を共通表示名へ変換する。
   function selectConditionTypeLabel(condition) {
+    if ([2, 3].includes(Number(condition?.orArity))) {
+      return `OR・${Number(condition.orArity)}条件`;
+    }
     const labels = {
       single: "単独",
       pair: "2因子",
@@ -2591,10 +2710,168 @@
       && /^calculated\/datasets\/[A-Za-z0-9_.-]+\/calculated\.json$/.test(value);
   }
 
+  // [T7501] 静的HTMLでもElectronと同じ条件indexを画面別に読み込む。
+  async function registStaticConditionIndexData(viewModel, catalog, dataset, pageType) {
+    if (!viewModel?.calculatedData || !["conditions", "ranking"].includes(pageType)) return;
+    const indexPaths = viewModel.conditionIndexPaths
+      || catalog.conditionIndexPaths?.[dataset]
+      || {};
+    const selectIndex = async (pathValue, indexType) => {
+      if (!isAllowedConditionIndexPath(pathValue)) {
+        throw new Error(`条件index JSONが不正です: ${indexType}`);
+      }
+      const payload = await selectJson(`data/${pathValue}`);
+      if (payload.dataset !== dataset
+        || payload.indexType !== indexType
+        || !Array.isArray(payload.conditions)
+        || payload.conditionCount !== payload.conditions.length) {
+        throw new Error(`条件index JSON契約が不正です: ${indexType}`);
+      }
+      return payload.conditions;
+    };
+
+    if (pageType === "conditions") {
+      const conditions = await selectIndex(indexPaths.all, "all");
+      const orConditions = await selectIndex(indexPaths.or, "or");
+      viewModel.calculatedData.conditions = conditions.filter(
+        (condition) => condition.orArity === null || condition.orArity === undefined,
+      );
+      viewModel.calculatedData.rankingConditions = [];
+      viewModel.calculatedData.orConditions = orConditions;
+      viewModel.calculatedData.orConditionCount = viewModel.calculatedData.orConditions.length;
+      return;
+    }
+
+    viewModel.calculatedData.rankingConditions = await selectIndex(
+      indexPaths.attention,
+      "attention",
+    );
+    viewModel.calculatedData.attentionOrConditions = await selectIndex(
+      indexPaths.attentionOr,
+      "attention_or",
+    );
+  }
+
+  // [T7501] 条件indexをdataset配下の承認済み3ファイルへ制限する。
+  function isAllowedConditionIndexPath(value) {
+    return typeof value === "string"
+      && /^calculated\/datasets\/[A-Za-z0-9_.-]+\/condition\/condition_index_(?:all|or|attention|attention_or)\.json$/.test(value);
+  }
+
+  // [T7502] 注目条件indexを注目条件表の正本slotへ反映する。
+  function registAttentionConditionSlots(pageType, viewModel) {
+    if (pageType !== "ranking") return;
+    const attentionFamily = new URLSearchParams(window.location.search).get("family") === "or"
+      ? "or" : "factor";
+    const attentionConditions = attentionFamily === "or"
+      ? viewModel.calculatedData?.attentionOrConditions
+      : viewModel.calculatedData?.rankingConditions;
+    if (!Array.isArray(attentionConditions)) {
+      throw new Error("注目条件indexがありません。");
+    }
+    const isOrCondition = (condition) => condition?.orArity !== null
+      && condition?.orArity !== undefined;
+    const invalidCondition = attentionConditions.find((condition) => (
+      attentionFamily === "or" ? !isOrCondition(condition) : isOrCondition(condition)
+    ));
+    if (invalidCondition) {
+      throw new Error(
+        `${attentionFamily === "or" ? "OR条件" : "1～3因子"}の注目条件indexに別系統の条件が含まれています: ${invalidCondition.id || "-"}`,
+      );
+    }
+    viewModel.slots ||= {};
+    document.documentElement.dataset.p2AttentionFamily = attentionFamily;
+    document.documentElement.dataset.p2AttentionCount = String(attentionConditions.length);
+    const attentionHeading = Array.from(document.querySelectorAll("h2"))
+      .find((heading) => heading.textContent.trim() === "今回の注目条件");
+    if (attentionHeading) {
+      attentionHeading.id = attentionFamily === "or"
+        ? "p2-or-attention" : "p2-factor-attention";
+      attentionHeading.textContent = attentionFamily === "or"
+        ? "OR条件の注目条件" : "1～3因子の注目条件";
+      document.title = attentionHeading.textContent;
+      const attentionDescription = attentionHeading.nextElementSibling;
+      if (attentionDescription?.tagName === "P") {
+        attentionDescription.textContent = attentionFamily === "or"
+          ? "1～3因子条件IDを組み合わせたOR条件から抽出した注目条件です。"
+          : "既存注目条件を維持し、固定基準で新規抽出した1～3因子候補を追加表示します。「増加率重視」「件数・継続性重視」「バランス重視」で評価し、OR条件は含みません。";
+      }
+    }
+    const rankingConditionsBySlot = selectAttentionRankingConditionsBySlot(
+      attentionConditions,
+    );
+    Object.entries(rankingConditionsBySlot).forEach(([slotId, conditions]) => {
+      const tableBody = document.querySelector(`tbody[data-p2-slot="${slotId}"]`);
+      if (tableBody) {
+        tableBody.dataset.p2ForceRender = "true";
+        tableBody.dataset.p2ConditionFamily = attentionFamily;
+      }
+      viewModel.slots[slotId] = conditions.map(
+        (condition) => createStandardConditionRow(
+          condition,
+          viewModel.dataset,
+          attentionFamily,
+        ),
+      );
+    });
+  }
+
+  // [T7504] 注目条件pageの全5表を同じfamilyの条件だけで機械的に構成する。
+  function selectAttentionRankingConditionsBySlot(conditions) {
+    const finiteNumber = (value, fallback = Number.NEGATIVE_INFINITY) => (
+      Number.isFinite(Number(value)) ? Number(value) : fallback
+    );
+    const averageWinRate = (condition) => {
+      const values = [5, 10, 20]
+        .map((horizon) => finiteNumber(condition[`win${horizon}dPct`], NaN))
+        .filter(Number.isFinite);
+      return values.length > 0
+        ? values.reduce((total, value) => total + value, 0) / values.length
+        : Number.NEGATIVE_INFINITY;
+    };
+    const copyAndSort = (selector, limit) => [...conditions]
+      .sort((left, right) => (
+        selector(right) - selector(left)
+        || finiteNumber(right.count, 0) - finiteNumber(left.count, 0)
+        || String(left.id || "").localeCompare(String(right.id || ""), "ja")
+      ))
+      .slice(0, limit);
+    const growthScore = (condition) => finiteNumber(condition.growth10dPct);
+    const continuityScore = (condition) => (
+      finiteNumber(condition.activeMonthRatioPct, 0) * 1_000_000
+      + finiteNumber(condition.activeMonthAverage, 0) * 1_000
+      + finiteNumber(condition.count, 0)
+    );
+    const balanceScore = (condition) => (
+      Math.log10(Math.max(1, finiteNumber(condition.count, 0)))
+      * Math.max(0, averageWinRate(condition) - 50)
+      * Math.max(0, finiteNumber(condition.activeMonthRatioPct, 0))
+    );
+    const accuracyScore = (condition) => Math.max(
+      finiteNumber(condition.win5dPct),
+      finiteNumber(condition.win10dPct),
+      finiteNumber(condition.win20dPct),
+      finiteNumber(condition.operationalWinRatePct),
+    );
+
+    return {
+      "tbody-001": [...conditions],
+      "tbody-002": copyAndSort(growthScore, 30),
+      "tbody-003": copyAndSort(continuityScore, 30),
+      "tbody-004": copyAndSort(balanceScore, 40),
+      "tbody-005": copyAndSort(accuracyScore, 40),
+    };
+  }
+
   // [T444] dataset別signal明細JSON pathを公開計算data配下へ制限する。
   function isAllowedSignalDetailPath(value) {
     return typeof value === "string"
       && /^calculated\/datasets\/[A-Za-z0-9_.-]+\/signal_details\.json$/.test(value);
+  }
+
+  // [T7502] 注目条件はfamilyクエリで同一表を切り替えるため、追加表は作らない。
+  function registAttentionOrSection(pageType, viewModel) {
+    if (pageType !== "ranking") return;
   }
 
   // [T445] [T3806] [L3803] 基準条件表と専用期間表のheaderを更新する。
@@ -2604,7 +2881,9 @@
       conditions: ["tbody-001"],
       condition: ["tbody-001"],
       "or-condition": ["tbody-001"],
-      ranking: ["tbody-001", "tbody-002", "tbody-003", "tbody-004", "tbody-005"],
+      ranking: [
+        "tbody-001", "tbody-002", "tbody-003", "tbody-004", "tbody-005",
+      ],
       comparison: [
         "tbody-001", "tbody-002", "tbody-003", "tbody-004", "tbody-005",
         "tbody-006", "tbody-007", "tbody-008", "tbody-009", "tbody-010",
@@ -2661,7 +2940,7 @@
     };
     addHeader(groupRow, "ID", 1, 2, "", 0);
     addHeader(groupRow, "条件", 1, 2, "group-start", 1);
-    addHeader(groupRow, "種別", 1, 2, "group-start", 2);
+    addHeader(groupRow, "種別", 1, 2, "group-start p2-condition-type-col", 2);
     addHeader(groupRow, "件数・頻度", 6, 1, "group-start");
     addHeader(groupRow, "正解率", 4, 1, "group-start");
     addHeader(groupRow, "運用指標", 8, 1, "group-start");
@@ -2746,7 +3025,8 @@
 
   // [T448] 条件一覧の検索・並べ替え・ページングを月次計算nodeだけで制御する。
   function createConditionIndexController(pageType, viewModel) {
-    if (pageType !== "conditions" || viewModel.renderMode !== "nodes") return null;
+    if (pageType !== "conditions"
+      || !["nodes", "template"].includes(viewModel.renderMode)) return null;
 
     const element = document.querySelector('tbody[data-p2-slot="tbody-001"]');
     const rows = viewModel.slots?.["tbody-001"];
@@ -2773,35 +3053,67 @@
     }));
     const typeLabelByValue = Object.freeze({
       all: "",
-      single: "単独",
-      pair: "2因子",
-      triple: "3因子",
-      or: "OR条件",
+      factor_1: "単独",
+      factor_2: "2因子",
+      factor_3: "3因子",
+      or_2: "OR・2条件",
+      or_3: "OR・3条件",
     });
     const conditionQuery = new URLSearchParams(window.location.search);
-    const queryType = conditionQuery.get("type") || "all";
+    const legacyTypeMap = Object.freeze({
+      single: "factor_1",
+      pair: "factor_2",
+      triple: "factor_3",
+      or: "or_2",
+    });
+    const queryTypeValue = conditionQuery.get("type") || "all";
+    const queryType = legacyTypeMap[queryTypeValue] || queryTypeValue;
+    const conditionFamily = conditionQuery.get("family") === "or"
+      || queryTypeValue === "or"
+      || queryType.startsWith("or_")
+      ? "or"
+      : "factor";
+    const conditionTypeOptions = conditionFamily === "or"
+      ? [
+        ["all", "すべて"],
+        ["or_2", "OR・2条件"],
+        ["or_3", "OR・3条件"],
+      ]
+      : [
+        ["all", "すべて"],
+        ["factor_1", "1因子"],
+        ["factor_2", "2因子"],
+        ["factor_3", "3因子"],
+      ];
+    const allowedTypeValues = new Set(conditionTypeOptions.map(([value]) => value));
+    const allowedTypeLabels = new Set(
+      conditionTypeOptions.slice(1).map(([value]) => typeLabelByValue[value]),
+    );
     inputSearch.value = conditionQuery.get("q") || "";
     const selectConditionType = document.createElement("select");
     selectConditionType.id = "ct";
     selectConditionType.setAttribute("aria-label", "条件種別");
-    [
-      ["all", "すべて"],
-      ["single", "単独条件"],
-      ["pair", "2因子条件"],
-      ["triple", "3因子条件"],
-      ["or", "OR条件"],
-    ].forEach(([value, label]) => {
+    conditionTypeOptions.forEach(([value, label]) => {
       const option = document.createElement("option");
       option.value = value;
       option.textContent = label;
       selectConditionType.appendChild(option);
     });
-    selectConditionType.value = Object.prototype.hasOwnProperty.call(
-      typeLabelByValue,
-      queryType,
-    )
+    selectConditionType.value = allowedTypeValues.has(queryType)
       ? queryType
       : "all";
+    conditionQuery.set("family", conditionFamily);
+    const conditionPageTitle = conditionFamily === "or"
+      ? "OR条件 結果一覧"
+      : "1～3因子 条件別結果一覧";
+    const conditionPageDescription = conditionFamily === "or"
+      ? "1～3因子条件IDを組み合わせたOR条件を検索し、OR・2条件とOR・3条件を切り替えられます。"
+      : "1～3因子の条件を検索し、条件種別で1因子から3因子まで切り替えられます。";
+    const heroHeading = document.querySelector(".hero h1");
+    const heroDescription = document.querySelector(".hero p");
+    if (heroHeading) heroHeading.textContent = conditionPageTitle;
+    if (heroDescription) heroDescription.textContent = conditionPageDescription;
+    document.title = conditionPageTitle;
     const conditionTypeLabel = document.createElement("label");
     conditionTypeLabel.textContent = "条件種別 ";
     conditionTypeLabel.appendChild(selectConditionType);
@@ -2872,14 +3184,13 @@
       const selectedTypeLabel = typeLabelByValue[selectConditionType.value] || "";
       return sourceRows.filter((row) => {
         const rowType = row.cells[2] || "";
+        const matchesFamily = allowedTypeLabels.has(rowType);
         const matchesType = !selectedTypeLabel
-          || (selectConditionType.value === "or"
-            ? rowType.startsWith(selectedTypeLabel)
-            : rowType === selectedTypeLabel);
+          || rowType === selectedTypeLabel;
         const matchesSearch = !searchText || row.cells.some(
           (cell) => cell.toLocaleLowerCase("ja").includes(searchText),
         );
-        return matchesType && matchesSearch;
+        return matchesFamily && matchesType && matchesSearch;
       });
     };
     const filterRows = () => {
@@ -2910,6 +3221,7 @@
       };
       selectConditionType.onchange = () => {
         const url = new URL(window.location.href);
+        url.searchParams.set("family", conditionFamily);
         if (selectConditionType.value === "all") url.searchParams.delete("type");
         else url.searchParams.set("type", selectConditionType.value);
         window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
@@ -3218,6 +3530,15 @@
         white-space: nowrap;
       }
       .p2-table-sort-summary { font-weight: 700; color: #17365f; }
+      .p2-standard-condition-table .p2-condition-type-col {
+        box-sizing: border-box;
+        width: 96px !important;
+        min-width: 96px !important;
+        max-width: 96px !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
       th[data-p2-large-sort="true"],
       th[data-p2-column-index] {
         cursor: pointer;
@@ -3297,7 +3618,7 @@
       }
 
       //正本templateを保持する場合
-      if (viewModel.renderMode === "template") {
+      if (viewModel.renderMode === "template" && element.dataset.p2ForceRender !== "true") {
         element.dataset.p2Deferred = "false";
         continue;
       }
@@ -3533,7 +3854,7 @@
 
   // [T424] [L404] 同一originの公開JSONを取得する。
   async function selectJson(relativePath) {
-    const response = await fetch(relativePath, { cache: "no-cache", credentials: "same-origin" });
+    const response = await fetch(relativePath, { cache: "no-store", credentials: "same-origin" });
     if (!response.ok) {
       throw new Error(`JSONを取得できません: ${response.status}`);
     }

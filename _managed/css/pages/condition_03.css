@@ -1,0 +1,1 @@
+html.p2-runtime-loading body>*{visibility:hidden!important}html.p2-runtime-loading body:before{content:"画面データを読み込んでいます…";visibility:visible;display:block;max-width:1180px;margin:48px auto;padding:24px;box-sizing:border-box;color:#24476f;background:#fff;border:1px solid #c9d7e8;border-radius:12px;font:600 16px/1.6 system-ui,sans-serif}

@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 1,
+  "files": {
+    "data/calculated/datasets/02_nikkei_225_all/calculated.json": {
+      "path": "data/calculated/datasets/02_nikkei_225_all/calculated.json.gz",
+      "sha256": "ace57440b8af8e735fee488c59b9d8391a5588179df14d1fde301893cdf441ea",
+      "bytes": 128741065,
+      "compressedBytes": 55913473
+    },
+    "data/calculated/datasets/02_nikkei_225_all/condition/condition_index_all.json": {
+      "path": "data/calculated/datasets/02_nikkei_225_all/condition/condition_index_all.json.gz",
+      "sha256": "3859553e1401b2890e2ca336de2f9474d9d8b058a44c3820287971c0c261b5e0",
+      "bytes": 12926580,
+      "compressedBytes": 2315672
+    },
+    "data/calculated/datasets/02_nikkei_225_all/condition/condition_index_or.json": {
+      "path": "data/calculated/datasets/02_nikkei_225_all/condition/condition_index_or.json.gz",
+      "sha256": "aa712b7d2b93d945f0cd652247c94d99b1846fa0aa2dcb013262a3a1fd41c2d6",
+      "bytes": 11922624,
+      "compressedBytes": 2140402
+    },
+    "data/calculated/datasets/02_nikkei_225_all/condition/or/condition_or_3.json": {
+      "path": "data/calculated/datasets/02_nikkei_225_all/condition/or/condition_or_3.json.gz",
+      "sha256": "36aca80ffd842a41ae67c65e442295f82f3af3bc0593b87a8168f018551cfec7",
+      "bytes": 10350516,
+      "compressedBytes": 1838386
+    },
+    "data/calculated/datasets/02_nikkei_225_all/signal_details.json": {
+      "path": "data/calculated/datasets/02_nikkei_225_all/signal_details.json.gz",
+      "sha256": "0bc8d5cda7cf64d05fe88d117b34938b718688ce9e28535c7869b3a91ca2e885",
+      "bytes": 14801355,
+      "compressedBytes": 3342050
+    },
+    "data/calculated/datasets/03_nikkei_225_technology/calculated.json": {
+      "path": "data/calculated/datasets/03_nikkei_225_technology/calculated.json.gz",
+      "sha256": "85d329c2035fd67712d279e22a561ea459f1a880a7d6e3c093adee07be66db36",
+      "bytes": 94721425,
+      "compressedBytes": 40088919
+    },
+    "data/calculated/datasets/03_nikkei_225_technology/condition/condition_index_all.json": {
+      "path": "data/calculated/datasets/03_nikkei_225_technology/condition/condition_index_all.json.gz",
+      "sha256": "8cd1f4050c4fefdd842762ab5d8f68732383884b66ad9f0069398a5af11e8cd5",
+      "bytes": 9328673,
+      "compressedBytes": 1590841
+    },
+    "data/calculated/datasets/03_nikkei_225_technology/condition/condition_index_or.json": {
+      "path": "data/calculated/datasets/03_nikkei_225_technology/condition/condition_index_or.json.gz",
+      "sha256": "2e8ab1f1344f591bfd7707db1e4d6b0cedf9c0a35495a79a4f2b9001e28b49f8",
+      "bytes": 8326308,
+      "compressedBytes": 1417288
+    },
+    "data/calculated/datasets/03_nikkei_225_technology/condition/or/condition_or_3.json": {
+      "path": "data/calculated/datasets/03_nikkei_225_technology/condition/or/condition_or_3.json.gz",
+      "sha256": "e8c3db118227b85056ad477d2651eecb93f999662984ca903b5e2ea9385cb92c",
+      "bytes": 7178368,
+      "compressedBytes": 1207017
+    },
+    "data/calculated/datasets/04_nikkei_225_financials/calculated.json": {
+      "path": "data/calculated/datasets/04_nikkei_225_financials/calculated.json.gz",
+      "sha256": "2e6cc9504ef8590ae9cdd7590b150af48d2dc2f928968417a7c983005e1e7630",
+      "bytes": 146619224,
+      "compressedBytes": 56612623
+    },
+    "data/calculated/datasets/04_nikkei_225_financials/condition/condition_index_all.json": {
+      "path": "data/calculated/datasets/04_nikkei_225_financials/condition/condition_index_all.json.gz",
+      "sha256": "02a9296ac57583b0ff7fd32ef17d93a6ea1b7f990f9b7a153a3427feb247c2ce",
+      "bytes": 19750687,
+      "compressedBytes": 3570617
+    },
+    "data/calculated/datasets/04_nikkei_225_financials/condition/condition_index_or.json": {
+      "path": "data/calculated/datasets/04_nikkei_225_financials/condition/condition_index_or.json.gz",
+      "sha256": "da02cf80d00cfc867c5cf23ca882de798eabc41baa3f37f4670ebf6ecf3d3e1f",
+      "bytes": 18754275,
+      "compressedBytes": 3404044
+    },
+    "data/calculated/datasets/04_nikkei_225_financials/condition/or/condition_or_3.json": {
+      "path": "data/calculated/datasets/04_nikkei_225_financials/condition/or/condition_or_3.json.gz",
+      "sha256": "0c6783cc96dfa199dbed277b619e449a1e52f10c9cbe83e4e338f6b2f9bce46b",
+      "bytes": 16678152,
+      "compressedBytes": 3001251
+    },
+    "data/calculated/datasets/05_nikkei_225_consumer_goods/calculated.json": {
+      "path": "data/calculated/datasets/05_nikkei_225_consumer_goods/calculated.json.gz",
+      "sha256": "181125d3d79130349f92d97548da6285c989f7bca130326b9b0a3409c7c6a815",
+      "bytes": 174107312,
+      "compressedBytes": 73935389
+    },
+    "data/calculated/datasets/05_nikkei_225_consumer_goods/condition/condition_index_all.json": {
+      "path": "data/calculated/datasets/05_nikkei_225_consumer_goods/condition/condition_index_all.json.gz",
+      "sha256": "2fd5d58a23e7b33c7d330ae79482a51a8dcf8e25a842887de5b57ff3f978d01f",
+      "bytes": 19822610,
+      "compressedBytes": 3824674
+    },
+    "data/calculated/datasets/05_nikkei_225_consumer_goods/condition/condition_index_or.json": {
+      "path": "data/calculated/datasets/05_nikkei_225_consumer_goods/condition/condition_index_or.json.gz",
+      "sha256": "fa21cbac78a5e2bdc31112728e426f24aad6e31fa478004693d218c675f6d972",
+      "bytes": 18823319,
+      "compressedBytes": 3654175
+    },
+    "data/calculated/datasets/05_nikkei_225_consumer_goods/condition/or/condition_or_3.json": {
+      "path": "data/calculated/datasets/05_nikkei_225_consumer_goods/condition/or/condition_or_3.json.gz",
+      "sha256": "4b35fbf49ad541562b5dbce32b4da3b10b72b25ca87f2ae6d09bc0d38fd4208f",
+      "bytes": 16362653,
+      "compressedBytes": 3161466
+    },
+    "data/calculated/datasets/06_nikkei_225_materials/calculated.json": {
+      "path": "data/calculated/datasets/06_nikkei_225_materials/calculated.json.gz",
+      "sha256": "26f181d1e28c26e8f5cf92b04bd209ec4c2829b0378cac78f02515e67d4c8728",
+      "bytes": 203863709,
+      "compressedBytes": 86185835
+    },
+    "data/calculated/datasets/06_nikkei_225_materials/condition/condition_index_all.json": {
+      "path": "data/calculated/datasets/06_nikkei_225_materials/condition/condition_index_all.json.gz",
+      "sha256": "6c7d9ea9bb89fa2806ca041af0f36373b9c2ed7b6afd2e4a41d5111b06004068",
+      "bytes": 24409476,
+      "compressedBytes": 4679772
+    },
+    "data/calculated/datasets/06_nikkei_225_materials/condition/condition_index_or.json": {
+      "path": "data/calculated/datasets/06_nikkei_225_materials/condition/condition_index_or.json.gz",
+      "sha256": "2f0900f91b4d10796228839b52507df5d2fd137bd74d85bc6e95680a3649ad63",
+      "bytes": 23407765,
+      "compressedBytes": 4506527
+    },
+    "data/calculated/datasets/06_nikkei_225_materials/condition/or/condition_or_3.json": {
+      "path": "data/calculated/datasets/06_nikkei_225_materials/condition/or/condition_or_3.json.gz",
+      "sha256": "b9e5b3ac8b06d174f25d49d469c93a43c004e7a6f6aab5877b2381a9bc9c9208",
+      "bytes": 20791105,
+      "compressedBytes": 3984093
+    },
+    "data/calculated/datasets/07_nikkei_225_capital_goods_others/calculated.json": {
+      "path": "data/calculated/datasets/07_nikkei_225_capital_goods_others/calculated.json.gz",
+      "sha256": "a9693435d1db80ee2f114b6a3df750aea1fb3db8e75a0b9e47f1acb83a756848",
+      "bytes": 106456453,
+      "compressedBytes": 43084011
+    },
+    "data/calculated/datasets/07_nikkei_225_capital_goods_others/condition/condition_index_all.json": {
+      "path": "data/calculated/datasets/07_nikkei_225_capital_goods_others/condition/condition_index_all.json.gz",
+      "sha256": "ed0f7c6774b69070f73d1bf51f2fce400eb6d31f2e58eac02f1490c6d817c5aa",
+      "bytes": 12071586,
+      "compressedBytes": 2168299
+    },
+    "data/calculated/datasets/07_nikkei_225_capital_goods_others/condition/condition_index_or.json": {
+      "path": "data/calculated/datasets/07_nikkei_225_capital_goods_others/condition/condition_index_or.json.gz",
+      "sha256": "40e10c963920e7d347dcfbb05abd9d7c225b9824f6bb546da7f4ef6ca57ef809",
+      "bytes": 11070574,
+      "compressedBytes": 1996709
+    },
+    "data/calculated/datasets/07_nikkei_225_capital_goods_others/condition/or/condition_or_3.json": {
+      "path": "data/calculated/datasets/07_nikkei_225_capital_goods_others/condition/or/condition_or_3.json.gz",
+      "sha256": "c7d06380b3dfd4b535c942488380b69e1a3c3da628619f0a6b528c99e4075400",
+      "bytes": 9604677,
+      "compressedBytes": 1717823
+    },
+    "data/calculated/datasets/08_nikkei_225_transportation_utilities/calculated.json": {
+      "path": "data/calculated/datasets/08_nikkei_225_transportation_utilities/calculated.json.gz",
+      "sha256": "50685b90d867587c1aa795bdf10666ab69052be39402426c5306e51e02778241",
+      "bytes": 23864283,
+      "compressedBytes": 7558342
+    },
+    "data/calculated/datasets/09_nikkei_225_all_without_transportation_utilities/calculated.json": {
+      "path": "data/calculated/datasets/09_nikkei_225_all_without_transportation_utilities/calculated.json.gz",
+      "sha256": "c619f763bc70d0cd8f3a01b99c6c9e31e4b06a5a30ea5c4cf60f68058aa890df",
+      "bytes": 153696714,
+      "compressedBytes": 66897671
+    },
+    "data/calculated/datasets/09_nikkei_225_all_without_transportation_utilities/condition/condition_index_all.json": {
+      "path": "data/calculated/datasets/09_nikkei_225_all_without_transportation_utilities/condition/condition_index_all.json.gz",
+      "sha256": "1c05024c2745cb189306616ae28fbeea0f35515425f443ee1fea10b2b270e2eb",
+      "bytes": 16127697,
+      "compressedBytes": 3009454
+    },
+    "data/calculated/datasets/09_nikkei_225_all_without_transportation_utilities/condition/condition_index_or.json": {
+      "path": "data/calculated/datasets/09_nikkei_225_all_without_transportation_utilities/condition/condition_index_or.json.gz",
+      "sha256": "2e815ce16d3adc4d255a52f661da4ac561af3aad3759d632090b429b56963216",
+      "bytes": 15123907,
+      "compressedBytes": 2834221
+    },
+    "data/calculated/datasets/09_nikkei_225_all_without_transportation_utilities/condition/or/condition_or_3.json": {
+      "path": "data/calculated/datasets/09_nikkei_225_all_without_transportation_utilities/condition/or/condition_or_3.json.gz",
+      "sha256": "5a9997247babc0bde0902db9d2a47d97db12909c7a8db555677748d842618623",
+      "bytes": 13250080,
+      "compressedBytes": 2458460
+    },
+    "data/calculated/datasets/09_nikkei_225_all_without_transportation_utilities/signal_details.json": {
+      "path": "data/calculated/datasets/09_nikkei_225_all_without_transportation_utilities/signal_details.json.gz",
+      "sha256": "7d4f3fad4610eaec0b74cf274acb833076659931bc2e0c91e2bc1bf86767499a",
+      "bytes": 13572801,
+      "compressedBytes": 3067258
+    },
+    "data/calculated/datasets/10_nikkei_225_all_without_capital_goods_transportation_utilities/calculated.json": {
+      "path": "data/calculated/datasets/10_nikkei_225_all_without_capital_goods_transportation_utilities/calculated.json.gz",
+      "sha256": "18de842ac86cd9de6c4e76828c10a3c06ea06bc65b7387958b89f1c75e9d6b4e",
+      "bytes": 121012248,
+      "compressedBytes": 52390064
+    },
+    "data/calculated/datasets/10_nikkei_225_all_without_capital_goods_transportation_utilities/condition/condition_index_all.json": {
+      "path": "data/calculated/datasets/10_nikkei_225_all_without_capital_goods_transportation_utilities/condition/condition_index_all.json.gz",
+      "sha256": "e26a8731f7a878d1ce2365aec631c511098312bf46a6e6812f1b937a11086f4e",
+      "bytes": 12054168,
+      "compressedBytes": 2197335
+    },
+    "data/calculated/datasets/10_nikkei_225_all_without_capital_goods_transportation_utilities/condition/condition_index_or.json": {
+      "path": "data/calculated/datasets/10_nikkei_225_all_without_capital_goods_transportation_utilities/condition/condition_index_or.json.gz",
+      "sha256": "7c803eb16ff39fa1e3adf52291c6001ee2e0145c83a4857ee2e369f03b59361c",
+      "bytes": 11050973,
+      "compressedBytes": 2022152
+    },
+    "data/calculated/datasets/10_nikkei_225_all_without_capital_goods_transportation_utilities/condition/or/condition_or_3.json": {
+      "path": "data/calculated/datasets/10_nikkei_225_all_without_capital_goods_transportation_utilities/condition/or/condition_or_3.json.gz",
+      "sha256": "8ab68a9865355c8ff9e1b936c391321c3d11f0edbc93726f96cb2021fe4c54f7",
+      "bytes": 9541997,
+      "compressedBytes": 1726515
+    },
+    "data/calculated/datasets/10_nikkei_225_all_without_capital_goods_transportation_utilities/signal_details.json": {
+      "path": "data/calculated/datasets/10_nikkei_225_all_without_capital_goods_transportation_utilities/signal_details.json.gz",
+      "sha256": "b8544996e7ffba54650e65a8687ddc4a62780f5e1bff5ac5112fb46f272df422",
+      "bytes": 11261110,
+      "compressedBytes": 2552007
+    }
+  }
+}

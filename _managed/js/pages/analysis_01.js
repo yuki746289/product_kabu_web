@@ -1,0 +1,1 @@
+document.documentElement.classList.add("p2-runtime-loading");
