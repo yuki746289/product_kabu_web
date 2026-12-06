@@ -88,6 +88,12 @@ const entryStyle=`);
     if (!response.ok) {
       throw new Error(`${message}: ${response.status}`);
     }
+    //明示された詳細packを可逆展開する場合
+    if (pathValue.endsWith(".json.gz")) {
+      if (typeof DecompressionStream !== "function") throw new Error("gzip表示に対応していません。");
+      const decoded = new Response(response.body.pipeThrough(new DecompressionStream("gzip")));
+      return decoded.json();
+    }
     return response.json();
   }
 
@@ -153,9 +159,23 @@ const entryStyle=`);
     throw new Error("グラフテンプレート指定が不正です。");
   }
 
-  const calculated = validCalculatedPath
-    ? await selectJson(`data/${calculatedPath}`, "月次計算データを取得できません")
-    : null;
+  // [T77114] 選択条件の16条件packだけを取得し、全期間JSONを読み込まない。
+  let calculated = null;
+  if (validCalculatedPath) {
+    const displayRoot = `data/display/${dataset}/`;
+    const manifest = await selectJson(`${displayRoot}manifest.json`, "表示manifestを取得できません");
+    const key = manifest.subjects?.[subject];
+    if (manifest.runId !== catalog.runId || manifest.dataset !== dataset
+      || typeof key !== "string" || !/^subjects\/[0-9]{5}$/.test(key)) {
+      throw new Error("選択条件の表示packが不正です。");
+    }
+    const payload = await selectJson(`${displayRoot}${key}.json.gz`, "選択条件のデータを取得できません");
+    if (payload.runId !== catalog.runId || payload.dataset !== dataset
+      || payload.sourceSha256 !== manifest.sourceSha256) {
+      throw new Error("選択条件の表示runが一致しません。");
+    }
+    calculated = payload.data;
+  }
   const calculatedConditions = [
     ...(Array.isArray(calculated?.conditions) ? calculated.conditions : []),
     ...(Array.isArray(calculated?.rankingConditions) ? calculated.rankingConditions : []),

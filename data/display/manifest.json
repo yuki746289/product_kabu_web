@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "runId": "formal_or3_20261206_v1",
+  "datasets": {
+    "02_nikkei_225_all": {
+      "sourceSha256": "ace57440b8af8e735fee488c59b9d8391a5588179df14d1fde301893cdf441ea",
+      "subjects": 2402
+    },
+    "03_nikkei_225_technology": {
+      "sourceSha256": "85d329c2035fd67712d279e22a561ea459f1a880a7d6e3c093adee07be66db36",
+      "subjects": 1853
+    },
+    "04_nikkei_225_financials": {
+      "sourceSha256": "2e6cc9504ef8590ae9cdd7590b150af48d2dc2f928968417a7c983005e1e7630",
+      "subjects": 3417
+    },
+    "05_nikkei_225_consumer_goods": {
+      "sourceSha256": "181125d3d79130349f92d97548da6285c989f7bca130326b9b0a3409c7c6a815",
+      "subjects": 3424
+    },
+    "06_nikkei_225_materials": {
+      "sourceSha256": "26f181d1e28c26e8f5cf92b04bd209ec4c2829b0378cac78f02515e67d4c8728",
+      "subjects": 4114
+    },
+    "07_nikkei_225_capital_goods_others": {
+      "sourceSha256": "a9693435d1db80ee2f114b6a3df750aea1fb3db8e75a0b9e47f1acb83a756848",
+      "subjects": 2267
+    },
+    "08_nikkei_225_transportation_utilities": {
+      "sourceSha256": "50685b90d867587c1aa795bdf10666ab69052be39402426c5306e51e02778241",
+      "subjects": 612
+    },
+    "09_nikkei_225_all_without_transportation_utilities": {
+      "sourceSha256": "c619f763bc70d0cd8f3a01b99c6c9e31e4b06a5a30ea5c4cf60f68058aa890df",
+      "subjects": 2883
+    },
+    "10_nikkei_225_all_without_capital_goods_transportation_utilities": {
+      "sourceSha256": "18de842ac86cd9de6c4e76828c10a3c06ea06bc65b7387958b89f1c75e9d6b4e",
+      "subjects": 2280
+    }
+  }
+}

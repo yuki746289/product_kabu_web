@@ -59,6 +59,8 @@
   const largeTablePageSize = 50;
   const calculationContractVersion = "p2-display-calculation-v2";
   let holdingStatisticsBySubject = {};
+  const jsonRequestByPath = new Map();
+  const numberFormatByDigits = new Map();
 
   // [F5302] 動的slot反映が完了するまで旧template本文を表示しない。
   function finishRuntimeLoading() {
@@ -1831,8 +1833,9 @@
       return localViewModel;
     }
 
-    const latest = await selectJson("data/latest.json");
-    const catalog = await selectJson("data/catalog.json");
+    const [latest, catalog] = await Promise.all([
+      selectJson("data/latest.json"), selectJson("data/catalog.json"),
+    ]);
     document.documentElement.dataset.p2DataSource = "static-data";
 
     //初期配布catalogの場合
@@ -1873,7 +1876,7 @@
       if (!isAllowedCalculatedDataPath(calculatedPath)) {
         throw new Error(`月次計算JSONが不正です: ${dataset}`);
       }
-      const calculatedData = await selectJson(`data/${calculatedPath}`);
+      const calculatedData = await selectDisplayCalculatedData(request, dataset, catalog.runId, viewModel);
       if (calculatedData.dataset !== dataset
         || !isValidCalculatedData(calculatedData)) {
         throw new Error(`月次計算JSON契約が不正です: ${dataset}`);
@@ -1888,7 +1891,7 @@
     }
 
     //node描画modeの場合
-    if (viewModel.renderMode === "nodes") {
+    if (viewModel.renderMode === "nodes" && request.page !== "conditions") {
       if (!isAllowedDataPath(viewModel.slotDataPath)) {
         throw new Error(`slot payloadが不正です: ${request.page}`);
       }
@@ -1909,6 +1912,39 @@
     await registCalculatedDetailSlots(viewModel, request);
 
     return viewModel;
+  }
+
+  // [T77113] 静的HTMLは用途別の表示データだけを取得する。欠落時に巨大JSONへ戻さない。
+  async function selectDisplayCalculatedData(request, dataset, runId, viewModel) {
+    const root = `data/display/${dataset}/`;
+    const manifest = await selectJson(`${root}manifest.json`);
+    //同一run・datasetの派生データだけを許可する場合
+    if (manifest.runId !== runId || manifest.dataset !== dataset) {
+      throw new Error("表示データの公開runが一致しません。");
+    }
+    const isOrFamily = request.family === "or" || String(request.type || "").startsWith("or");
+    let key = request.page === "conditions" ? `index-${isOrFamily ? "or" : "factor"}`
+      : request.page === "ranking" ? `attention-${isOrFamily ? "or" : "factor"}`
+      : ["dataset", "index"].includes(request.page) ? "index"
+      : request.page === "analysis" ? "analysis" : "context";
+    //詳細画面の場合は選択条件を含む16条件packだけを取得
+    if (["condition", "or-condition"].includes(request.page)) {
+      const subject = request.condition || request.subject || manifest.defaults?.[request.page];
+      key = manifest.subjects?.[subject];
+      if (typeof key !== "string" || !/^subjects\/[0-9]{5}$/.test(key)) {
+        throw new Error("指定条件の表示packがありません。");
+      }
+    }
+    const expected = manifest.files?.[key];
+    if (!expected) throw new Error("表示データの定義がありません。");
+    const payload = await selectJson(`${root}${key}.json.gz`);
+    //正式sourceと一致する派生payloadの場合だけ描画へ渡す
+    if (payload.runId !== runId || payload.dataset !== dataset
+      || payload.sourceSha256 !== manifest.sourceSha256 || !payload.data) {
+      throw new Error("表示データの識別情報が不正です。");
+    }
+    viewModel.displayConditionIndexes = payload.indexes || null;
+    return payload.data;
   }
 
   // [T451] Electronでは最新合格runの最小表示payloadをIPCから取得する。
@@ -2266,13 +2302,14 @@
   // [T5817] 公開表の正解率列だけを判定する。
   function isPublicAccuracyHeader(value) {
     const text = String(value || "").replace(/\s+/g, "").replace(/％/g, "%");
-    if (!text || ["増加率", "前半", "後半", "最大DD"].some((label) => text.includes(label))) {
+    //正解率と同じ評価期間名を持つ件数・金額の列を除外する
+    if (!text || ["増加率", "前半", "後半", "最大DD", "評価可能数", "件数", "平均リターン", "保有数"]
+      .some((label) => text.includes(label))) {
       return false;
     }
     return text.includes("正解率")
       || text.includes("勝率")
-      || /(^|\/)(5D|10D|20D)($|\/)/i.test(text)
-      || /(^|\/)(5日|10日|20日)($|\/)/.test(text);
+      || /^(5D|10D|20D|5日|10日|20日|5本|10本|20本)$/i.test(text);
   }
 
   // [T5818] 公開表の正解率を60%以上・70%以上の既定装飾へ揃える。
@@ -2281,6 +2318,12 @@
     const columnIndexes = headers
       .map((header, columnIndex) => (isPublicAccuracyHeader(header) ? columnIndex : -1))
       .filter((columnIndex) => columnIndex >= 0);
+    //旧テンプレートや再描画前の誤装飾も、正解率専用classだけを解除する
+    Array.from(table.tBodies || []).forEach((body) => {
+      Array.from(body.rows).forEach((row) => {
+        Array.from(row.cells).forEach((cell) => cell.classList.remove("p2-acc-60", "p2-acc-70"));
+      });
+    });
     if (!columnIndexes.length) return false;
 
     Array.from(table.tBodies || []).forEach((body) => {
@@ -2692,10 +2735,14 @@
   function formatCalculatedNumber(value, digits) {
     const numberValue = Number(value);
     if (!Number.isFinite(numberValue)) return "-";
-    return numberValue.toLocaleString("ja-JP", {
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-    });
+    //同じlocale・桁数のformatterを再利用し、値・丸めは変更しない
+    if (!numberFormatByDigits.has(digits)) {
+      numberFormatByDigits.set(digits, new Intl.NumberFormat("ja-JP", {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      }));
+    }
+    return numberFormatByDigits.get(digits).format(numberValue);
   }
 
   // [T422] [L404] catalogが返したpage payload pathを公開data配下へ制限する。
@@ -2720,7 +2767,11 @@
       if (!isAllowedConditionIndexPath(pathValue)) {
         throw new Error(`条件index JSONが不正です: ${indexType}`);
       }
-      const payload = await selectJson(`data/${pathValue}`);
+      //表示用に同値確認済みのindexが同梱されている場合は追加通信しない
+      const payload = viewModel.displayConditionIndexes
+        ? viewModel.displayConditionIndexes[indexType]
+        : await selectJson(`data/${pathValue}`);
+      if (!payload) throw new Error(`表示用indexがありません: ${indexType}`);
       if (payload.dataset !== dataset
         || payload.indexType !== indexType
         || !Array.isArray(payload.conditions)
@@ -2731,8 +2782,11 @@
     };
 
     if (pageType === "conditions") {
-      const conditions = await selectIndex(indexPaths.all, "all");
-      const orConditions = await selectIndex(indexPaths.or, "or");
+      //表示するfamilyのindexだけを取得し、別familyは読み込まない
+      const query = new URLSearchParams(window.location.search);
+      const isOrFamily = query.get("family") === "or" || String(query.get("type") || "").startsWith("or");
+      const conditions = isOrFamily ? [] : await selectIndex(indexPaths.all, "all");
+      const orConditions = isOrFamily ? await selectIndex(indexPaths.or, "or") : [];
       viewModel.calculatedData.conditions = conditions.filter(
         (condition) => condition.orArity === null || condition.orArity === undefined,
       );
@@ -2742,14 +2796,10 @@
       return;
     }
 
-    viewModel.calculatedData.rankingConditions = await selectIndex(
-      indexPaths.attention,
-      "attention",
-    );
-    viewModel.calculatedData.attentionOrConditions = await selectIndex(
-      indexPaths.attentionOr,
-      "attention_or",
-    );
+    //注目条件もfamilyを分離し、選択していない表のindexを読み込まない
+    const isOrAttention = new URLSearchParams(window.location.search).get("family") === "or";
+    viewModel.calculatedData.rankingConditions = isOrAttention ? [] : await selectIndex(indexPaths.attention, "attention");
+    viewModel.calculatedData.attentionOrConditions = isOrAttention ? await selectIndex(indexPaths.attentionOr, "attention_or") : [];
   }
 
   // [T7501] 条件indexをdataset配下の承認済み3ファイルへ制限する。
@@ -3209,6 +3259,7 @@
       }
       pageIndex = 0;
       sortRows();
+      updateSortState();
       void render().catch(registRuntimeError);
     };
     const registEvents = () => {
@@ -3665,8 +3716,14 @@
           await registNodeChunks(element, slotValue);
           deferredSlotByElement.delete(element);
           element.dataset.p2Rendering = "false";
+          //Rolling本文の遅延生成後に不足する平均リターン見出しを同期する
+          if (["table_condition_05", "table_condition_06"].includes(element.closest("table")?.id)) {
+            registRollingReturnHeader(element.dataset.p2Slot);
+          }
           registHoldingStatistics();
           registLargeTableControllers(detailView);
+          //遅延描画された本文にも初期表示と同じ装飾・表形式を適用する
+          registPublicTableVisuals(detailView);
         }
       }
     }
@@ -3854,12 +3911,22 @@
 
   // [T424] [L404] 同一originの公開JSONを取得する。
   async function selectJson(relativePath) {
-    const response = await fetch(relativePath, { cache: "no-store", credentials: "same-origin" });
-    if (!response.ok) {
-      throw new Error(`JSONを取得できません: ${response.status}`);
+    //同一画面での重複取得をPromise単位でまとめる
+    if (!jsonRequestByPath.has(relativePath)) {
+      const request = (async () => {
+        const response = await fetch(relativePath, { cache: "no-store", credentials: "same-origin" });
+        if (!response.ok) throw new Error(`JSONを取得できません: ${response.status}`);
+        //明示された可逆gzipファイルの場合
+        if (relativePath.endsWith(".json.gz")) {
+          if (typeof DecompressionStream !== "function") throw new Error("gzip表示に対応していません。");
+          const decoded = new Response(response.body.pipeThrough(new DecompressionStream("gzip")));
+          return decoded.json();
+        }
+        return response.json();
+      })();
+      jsonRequestByPath.set(relativePath, request);
     }
-
-    return response.json();
+    return jsonRequestByPath.get(relativePath);
   }
 
   // [T425] [L404] runtime失敗時は旧template本文を破棄してエラーだけを表示する。
@@ -3876,6 +3943,8 @@
     message.textContent = `画面データを取得できません: ${error.message}`;
     Array.from(wrap.children).forEach((child) => {
       child.hidden = true;
+      //画面固有のdisplay指定がhidden属性を上書きしても旧データを見せない
+      child.style.setProperty("display", "none", "important");
     });
     wrap.insertBefore(message, wrap.firstChild);
     finishRuntimeLoading();
